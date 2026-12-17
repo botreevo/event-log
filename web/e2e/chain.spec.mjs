@@ -99,6 +99,9 @@ async function main() {
   // ---- not deployed -> deploy ----
   const page = await open();
   await page.goto(`${APP}/?rpc=${encodeURIComponent(RPC)}&service=`);
+  await page.getByRole('heading', { name: /A public log that anyone can write to/ }).waitFor();
+  await shot(page, '00-home-not-deployed');
+  await page.getByRole('link', { name: 'Canonical stream', exact: true }).click();
   await page.getByRole('heading', { name: 'Not deployed on OP Mainnet' }).waitFor();
   assert(!new URL(page.url()).search, 'query-string overrides are dropped from the address bar');
   await shot(page, '01-not-deployed');
@@ -191,7 +194,7 @@ async function main() {
   const blocks = new Set(receipts.map((r) => r.blockNumber));
   assert(blocks.size < receipts.length, 'some batches share a block');
 
-  await page.goto(`${APP}/#/`);
+  await page.goto(`${APP}/#/canonical`);
   await page.reload();
   await message(page, 42).getByText('bulk 39').waitFor();
   let shown = await page.locator('.message').evaluateAll((els) => els.map((e) => Number(e.dataset.index)));
@@ -213,7 +216,7 @@ async function main() {
   // ---- service source ----
   const mock = process.env.SERVICE_URL ? null : await startMockService({ rpc: RPC, artifact, port: 8099, chain });
   const service = process.env.SERVICE_URL ?? mock.url;
-  await page.goto(`${APP}/?service=${encodeURIComponent(service)}#/`);
+  await page.goto(`${APP}/?service=${encodeURIComponent(service)}#/canonical`);
   await page.reload();
   await page.getByRole('button', { name: 'Service' }).waitFor();
   await message(page, 43).locator('.mark.verified').waitFor();
@@ -252,13 +255,21 @@ async function main() {
 
   if (SHOTS) {
     const dark = await open({ colorScheme: 'dark' });
-    await dark.goto(`${APP}/?rpc=${encodeURIComponent(RPC)}&service=#/`);
+    await dark.goto(`${APP}/?rpc=${encodeURIComponent(RPC)}&service=#/canonical`);
     await message(dark, 44).waitFor();
     await dark.getByLabel('Message').fill('A message being written');
     await dark.getByText('congestion fee').waitFor();
     await shot(dark, '08-stream-dark');
+    const home = await open();
+    await home.goto(`${APP}/?rpc=${encodeURIComponent(RPC)}&service=#/`);
+    await home.locator('.latest .message').first().waitFor();
+    await shot(home, '12-home');
+    const homePhone = await open({ viewport: { width: 390, height: 844 }, isMobile: true, colorScheme: 'dark' });
+    await homePhone.goto(`${APP}/?rpc=${encodeURIComponent(RPC)}&service=#/`);
+    await homePhone.locator('.latest .message').first().waitFor();
+    await shot(homePhone, '13-home-phone-dark');
     const phone = await open({ viewport: { width: 390, height: 844 }, isMobile: true });
-    await phone.goto(`${APP}/?rpc=${encodeURIComponent(RPC)}&service=#/`);
+    await phone.goto(`${APP}/?rpc=${encodeURIComponent(RPC)}&service=#/canonical`);
     await message(phone, 44).waitFor();
     await shot(phone, '09-stream-phone');
     await phone.goto(`${APP}/#/new`);

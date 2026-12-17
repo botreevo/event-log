@@ -13,13 +13,14 @@ import {
 } from './sources';
 import { requestAccount, walletOn, wallets, type Eip1193 } from './wallet';
 
-type Route = { page: 'stream'; id: Hex } | { page: 'new' };
+type Route = { page: 'home' } | { page: 'stream'; id: Hex } | { page: 'new' };
 
 function parseRoute(): Route {
   const h = location.hash;
   if (h === '#/new') return { page: 'new' };
+  if (h === '#/canonical') return { page: 'stream', id: canonicalStream };
   const m = /^#\/s\/(0x[0-9a-fA-F]{64})$/.exec(h);
-  return { page: 'stream', id: m ? (m[1].toLowerCase() as Hex) : canonicalStream };
+  return m ? { page: 'stream', id: m[1].toLowerCase() as Hex } : { page: 'home' };
 }
 
 /** Sends a transaction through the wallet and waits for it. Reports progress as text. */
@@ -162,12 +163,24 @@ export function App() {
   const ctx: Ctx = { chain, client, account, send, service: info ? settings.service : '', info };
   const [walletError, setWalletError] = useState('');
 
+  const chainStatus = (
+    <>
+      {deployed === 'unknown' && <p class="note">Checking {chain.name}…</p>}
+      {deployed === 'error' && (
+        <p class="note bad">Could not reach {chain.name}: {chainError} <button class="quiet" onClick={checkDeployed}>Retry</button></p>
+      )}
+      {(deployed === 'no' || deployed === 'no-deployer') && (
+        <DeployPanel ctx={ctx} canDeploy={deployed === 'no'} onDone={checkDeployed} />
+      )}
+    </>
+  );
+
   return (
     <div class="page">
       <header>
         <a class="brand" href="#/">Event Log</a>
         <nav>
-          <a href="#/" class={route.page === 'stream' && route.id === canonicalStream ? 'on' : ''}>Canonical stream</a>
+          <a href="#/canonical" class={route.page === 'stream' && route.id === canonicalStream ? 'on' : ''}>Canonical stream</a>
           <a href="#/new" class={route.page === 'new' ? 'on' : ''}>New stream</a>
         </nav>
         <div class="tools">
@@ -188,13 +201,7 @@ export function App() {
       {settings.rpc && <p class="note">Reading through a custom RPC: <span class="mono">{settings.rpc}</span></p>}
       {serviceError && !showSettings && <p class="note bad">Service unavailable, reading from the chain instead. {serviceError}</p>}
 
-      {deployed === 'unknown' && <p class="note">Checking {chain.name}…</p>}
-      {deployed === 'error' && (
-        <p class="note bad">Could not reach {chain.name}: {chainError} <button class="quiet" onClick={checkDeployed}>Retry</button></p>
-      )}
-      {(deployed === 'no' || deployed === 'no-deployer') && (
-        <DeployPanel ctx={ctx} canDeploy={deployed === 'no'} onDone={checkDeployed} />
-      )}
+      {route.page === 'home' ? <Home ctx={ctx} deployed={deployed === 'yes'}>{chainStatus}</Home> : chainStatus}
       {deployed === 'yes' && route.page === 'stream' && (
         <StreamView key={`${chain.id}:${settings.rpc}:${route.id}`} ctx={ctx} id={route.id}
           source={ctx.service && settings.source === 'service' ? 'service' : 'chain'}
@@ -207,6 +214,127 @@ export function App() {
         <a href="https://github.com/botreevo/event-log">Source</a>
       </footer>
     </div>
+  );
+}
+
+/** The front page: what Event Log is and why, around a live look at the canonical stream. */
+function Home({ ctx, deployed, children }: { ctx: Ctx; deployed: boolean; children: ComponentChildren }) {
+  return (
+    <main class="home">
+      <section class="hero">
+        <h1>A public log that anyone can write to and nobody can rewrite.</h1>
+        <p class="lede">Infrastructure for applications that need a shared record.</p>
+        <p>
+          Event Log is a contract on Optimism that keeps append-only lists of messages. Each message gets a position
+          and a timestamp from the chain, and the whole list is summed up in one hash stored on chain. Anyone can read
+          it, anyone can add to it, and no one, including whoever deployed it, can edit, reorder or remove what is there.
+        </p>
+        <p class="buttons">
+          <a class="button" href="#/canonical">Open the canonical stream</a>
+          <a class="button quiet" href="#/new">Create a stream</a>
+        </p>
+      </section>
+
+      {children}
+      {deployed && <Latest key={`${ctx.chain.id}`} ctx={ctx} />}
+
+      <section>
+        <h2>Why</h2>
+        <p>
+          Applications keep needing the same thing: a record that several parties share and none of them has to be
+          trusted to keep. Who said what, in what order, and when. The usual answer is a server someone runs, and then
+          everyone trusts that someone.
+        </p>
+        <p>
+          A blockchain already is such a record, but using it directly means writing and deploying a contract for each
+          purpose. Event Log is the part you would otherwise keep rewriting, so an application can treat the chain as
+          an ordered, timestamped message log and put its own rules on top.
+        </p>
+        <dl class="points">
+          <div><dt>Ordered</dt><dd>Every message has an index. Every reader sees the same sequence.</dd></div>
+          <div><dt>Timestamped</dt><dd>The time is the block's, not the sender's claim.</dd></div>
+          <div><dt>Provable</dt><dd>A short proof shows a message sits at a given position, checkable in a browser or by another contract, without downloading the log.</dd></div>
+          <div><dt>Ownerless</dt><dd>No admin, no upgrades, no allow-list. The contract has the same address on every chain, and anyone can deploy it.</dd></div>
+        </dl>
+      </section>
+
+      <section>
+        <h2>What it leaves to you</h2>
+        <p>Event Log carries bytes and does nothing else with them. That is deliberate.</p>
+        <dl class="rows">
+          <div>
+            <dt>Privacy</dt>
+            <dd>
+              Everything posted is public, permanently. Most applications should encrypt what they post, so the log
+              shows only that something was said and when. Choosing the encryption and managing keys is the
+              application's job.
+            </dd>
+          </div>
+          <div><dt>Authorship</dt><dd>The contract does not record who sent a message. If that matters, sign your messages.</dd></div>
+          <div><dt>Meaning</dt><dd>The log proves a message was included, not that it is true, valid, or allowed. Your application decides which messages count.</dd></div>
+        </dl>
+      </section>
+
+      <section>
+        <h2>How it works</h2>
+        <p>
+          Messages are grouped into <strong>streams</strong>. A stream is just an id: <a href="#/new">create one</a> for
+          your application, or use the <a href="#/canonical">canonical stream</a> that exists from the start.
+        </p>
+        <p>
+          Appending costs gas and usually nothing else. Each stream has a target rate, 5 MB a day for the canonical
+          one. Stay under it and posting is free. Push past it and a fee appears that doubles the further ahead of the
+          target the stream gets, then fades as it catches up. Fees are burned, so nobody profits from congestion, and
+          flooding a stream gets expensive fast.
+        </p>
+      </section>
+
+      <section>
+        <h2>Build on it</h2>
+        <p>
+          Read a stream with nothing but an RPC endpoint: each append points to the one before it, so you can walk the
+          log back from the latest. Or run the follower service, which serves messages and proofs over HTTP; proofs
+          are checked against the chain, so clients do not have to trust it. Contract, service and this page are in
+          the <a href="https://github.com/botreevo/event-log">repository</a>.
+        </p>
+      </section>
+    </main>
+  );
+}
+
+/** The newest few messages of the canonical stream, read from the chain. */
+function Latest({ ctx }: { ctx: Ctx }) {
+  const [msgs, setMsgs] = useState<Msg[] | null>(null);
+  const [length, setLength] = useState(0);
+  useEffect(() => {
+    const reader = new ChainReader(ctx.client, canonicalStream);
+    let live = true;
+    const load = async () => {
+      try {
+        const info = await readStream(ctx.client, canonicalStream);
+        await reader.refresh();
+        if (!live) return;
+        setLength(info.length);
+        setMsgs(reader.messages.slice(-3).reverse());
+      } catch {
+        // The stream page reports errors; here a failed read just leaves the last view.
+      }
+    };
+    load();
+    const timer = setInterval(load, 8000);
+    return () => { live = false; clearInterval(timer); };
+  }, [ctx.client]);
+  if (msgs === null) return null;
+  return (
+    <section class="card latest">
+      <div class="head">
+        <h2>Canonical stream, live on {ctx.chain.name}</h2>
+        <a href="#/canonical">{length === 0 ? 'Open' : `All ${num(length)} message${length === 1 ? '' : 's'}`}</a>
+      </div>
+      {msgs.length === 0
+        ? <p class="muted">Nothing has been posted yet. <a href="#/canonical">Be the first.</a></p>
+        : <ul class="messages">{msgs.map((m) => <Message key={m.index} m={m} chain={ctx.chain} />)}</ul>}
+    </section>
   );
 }
 

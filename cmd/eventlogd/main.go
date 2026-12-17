@@ -1,5 +1,5 @@
-// eventlogd follows EventLog streams, serves them over HTTP, and can post
-// messages for its users from its own account.
+// eventlogd follows EventLog streams and serves them over HTTP. With -relay it
+// also posts messages for its users from its own account.
 package main
 
 import (
@@ -77,7 +77,7 @@ func run(log *slog.Logger) error {
 	trustProxy := fs.Bool("trust-proxy", false, "take client addresses from X-Forwarded-For (set when behind a reverse proxy)")
 	deploy := fs.Bool("deploy", false, "deploy the contract from the relay account if it is not on the chain yet")
 
-	relayOn := fs.Bool("relay", true, "post messages for API users from the relay account")
+	relayOn := fs.Bool("relay", false, "post messages for API users from the relay account (off unless set: it spends the account's funds on whatever is sent to it)")
 	keyFile := fs.String("relay-key-file", "", "relay private key file, created if missing (default: <data>/relay.key; EVENTLOG_RELAY_KEY overrides)")
 	batch := fs.Duration("relay-interval", 3*time.Second, "how often queued messages are batched into a transaction")
 	maxMsg := fs.Int("relay-max-message-bytes", 1024, "largest message the relay accepts")

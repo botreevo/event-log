@@ -12,8 +12,8 @@ Three parts:
 
 - [`contracts/`](contracts): `EventLog.sol` and its Foundry tests.
 - [`web/`](web): a static dapp to read streams, post, create streams and deploy the contract.
-- `eventlogd` (this Go module): follows streams, serves them over HTTP with
-  inclusion proofs, and can post messages for its users from its own account.
+- `eventlogd` (this Go module): follows streams and serves them over HTTP with
+  inclusion proofs. It can also post messages for its users from its own account, if you turn that on.
 
 ## The contract
 
@@ -53,8 +53,10 @@ doubles again every 8 kB, so a stream cannot be flooded far. Holding the price u
 at 5 MB a day, so keeping the price at P per byte costs 5,000,000 × P a day.
 Once the price would pass 2^60 times its starting point, appends fail with `FeeOverflow` until the backlog drains.
 
-Messages are opaque bytes. The contract does not record who appended them: a message that needs an author carries its
-own signature.
+Messages are opaque bytes, and Event Log is meant as infrastructure for applications rather than a place to post
+in the clear. Everything appended is public and permanent, so most applications should encrypt what they post; which
+encryption, and who holds the keys, is the application's business. The contract does not record who appended a
+message either: one that needs an author carries its own signature.
 
 ### Reading
 
@@ -78,8 +80,10 @@ SQLite under `-data`, and listens on `:8080`. Every flag can also be set as `EVE
 
 ### Relay
 
-With the relay on (the default), `eventlogd` creates a key in its data directory on first start and logs the address.
-Send that address a little ETH on the chain and API users can post without a wallet. What it will spend is bounded:
+Off by default. With `-relay`, `eventlogd` creates a key in its data directory on first start and logs the address.
+Send that address a little ETH on the chain and API users can post without a wallet. That suits an application
+paying for its own users behind its own access control; the public instance does not sponsor messages. What a relay
+will spend is bounded:
 
 | Flag | Default | |
 |---|---|---|
@@ -104,7 +108,7 @@ JSON throughout. Byte strings are `0x` hex. All origins are allowed.
 | `GET /v1/streams/{id}/messages?start=N&limit=M` | messages from index N (at most 500); `?tail=M` for the newest M. Returns `{length, root, messages: [{index, timestamp, block, tx, data}]}` |
 | `GET /v1/streams/{id}/proof?index=I&length=L` | inclusion proof for message I in the log's first L messages (default: all the service has), as `{index, length, root, timestamp, data, proof}`. Pass the `length` you read from the contract and check `root` against the contract's |
 | `GET /v1/streams/{id}/events?after=N` | Server-Sent Events: a `message` event per message after index N (omit for new ones only). A `rewind` event with `{length}` means a reorg replaced messages already sent |
-| `POST /v1/streams/{id}/messages` | body `{"text": "…"}` or `{"data": "0x…"}`; answers 202 with `{id, status}`, or 413/429/503 with `{error}` |
+| `POST /v1/streams/{id}/messages` | with the relay on: body `{"text": "…"}` or `{"data": "0x…"}`; answers 202 with `{id, status}`, or 413/429/503 with `{error}` |
 | `GET /v1/submissions/{id}` | `{id, status, tx, index, error}`; status is `queued`, `sent`, `included` or `failed` |
 
 The service is a convenience, not an authority: a proof from it means something only against a root read from the
@@ -128,7 +132,7 @@ anvil --chain-id 10
 ```
 
 ```bash
-EVENTLOG_RELAY_KEY=ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 go run ./cmd/eventlogd -rpc http://127.0.0.1:8545 -deploy
+EVENTLOG_RELAY_KEY=ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 go run ./cmd/eventlogd -rpc http://127.0.0.1:8545 -deploy -relay
 ```
 
 ```bash
