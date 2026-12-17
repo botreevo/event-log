@@ -5,6 +5,8 @@ pragma solidity ^0.8.24;
 /// @dev No owner, upgrade mechanism, or application-level authorization.
 contract EventLog {
     uint256 private constant DAY = 86_400;
+    /// @notice Appends that would push the price past initialWeiPerByte * 2^60 are rejected.
+    uint256 public constant MAX_DOUBLINGS = 60;
     bytes32 public constant EMPTY_ROOT = keccak256("");
     address payable public constant FEE_SINK = payable(address(0));
 
@@ -107,7 +109,13 @@ contract EventLog {
     /// @dev Integral of a continuous piecewise-linear marginal price.
     /// At excess q*D, price is p0*2^q; interpolate linearly until (q+1)*D.
     /// The potential is rounded down in wei, so consecutive same-time
-    /// appends telescope exactly. Checked arithmetic rejects unrepresentable fees.
+    /// appends telescope exactly.
+    ///
+    /// The price stops at MAX_DOUBLINGS: beyond it the stream rejects appends
+    /// with FeeOverflow until the backlog decays, rather than quoting a fee.
+    /// With d < 2^65 (uint48 bytes * DAY), u < d, pow <= 2^59 and p0 < 2^64,
+    /// the numerator below is under 2^64 * 2 * 3 * 2^130 * 2^59 < 2^256, so
+    /// the arithmetic cannot overflow for any config.
     function _potential(Config memory c, uint256 backlog) private pure returns (uint256) {
         uint256 free = uint256(c.freeBytes) * DAY;
         if (backlog <= free) return 0;
@@ -115,12 +123,11 @@ contract EventLog {
         uint256 d = uint256(c.doublingBytes) * DAY;
         uint256 q = x / d;
         uint256 u = x % d;
-        if (q >= 256) revert FeeOverflow();
+        if (q >= MAX_DOUBLINGS) revert FeeOverflow();
         uint256 pow = uint256(1) << q;
         // Exact rational integral in scaled units:
         // p0 * [3*d*d*(pow-1) + pow*(2*d*u + u*u)] / (2*d*DAY).
         // Split the full and partial intervals; round only the final sum.
-        // Checked overflow is deliberately not converted to a cheap fee.
         uint256 full = 3 * d * d * (pow - 1);
         uint256 partial_ = pow * (2 * d * u + u * u);
         return uint256(c.initialWeiPerByte) * (full + partial_) / (2 * d * DAY);
