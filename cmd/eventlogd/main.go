@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -40,7 +41,32 @@ func main() {
 	}
 }
 
+// healthcheck asks a running instance on this machine whether it is up, for
+// container health checks: the image has no shell or curl.
+func healthcheck() error {
+	addr := os.Getenv("EVENTLOG_LISTEN")
+	if addr == "" {
+		addr = ":8080"
+	}
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Get("http://127.0.0.1:" + port + "/healthz")
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("healthz answered %d", resp.StatusCode)
+	}
+	return nil
+}
+
 func run(log *slog.Logger) error {
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		return healthcheck()
+	}
 	fs := flag.NewFlagSet("eventlogd", flag.ExitOnError)
 	rpcURL := fs.String("rpc", "https://mainnet.optimism.io", "JSON-RPC endpoint of the chain")
 	listen := fs.String("listen", ":8080", "HTTP listen address")

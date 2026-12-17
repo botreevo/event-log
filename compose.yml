@@ -1,0 +1,18 @@
+services:
+  eventlogd:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      EVENTLOG_RPC: ${EVENTLOG_RPC:-https://mainnet.optimism.io}
+      # Set when a reverse proxy in front adds X-Forwarded-For.
+      EVENTLOG_TRUST_PROXY: ${EVENTLOG_TRUST_PROXY:-false}
+    volumes:
+      - data:/data
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  data:
