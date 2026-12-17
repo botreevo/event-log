@@ -8,12 +8,13 @@ contract EventLog {
     bytes32 public constant EMPTY_ROOT = keccak256("");
     address payable public constant FEE_SINK = payable(address(0));
 
+    // One storage slot, so an append reads the whole config with one SLOAD.
     struct Config {
         uint64 targetBytesPerDay;
         uint64 freeBytes;
-        uint64 doublingBytes;
+        uint48 doublingBytes;
         uint64 initialWeiPerByte;
-        uint32 messageOverhead;
+        uint16 messageOverhead;
     }
 
     // One storage slot. Backlog is measured in byte-seconds per day:
