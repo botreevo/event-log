@@ -9,8 +9,7 @@ import {
   type Abi,
   type Chain,
   type Hex,
-  type PublicClient,
-} from 'viem';
+  type PublicClient, defineChain } from 'viem';
 import { optimism, optimismSepolia } from 'viem/chains';
 import artifact from '../../artifacts/EventLog.json';
 
@@ -27,6 +26,19 @@ export const appendEvent = parseAbiItem(
 
 export const chains: Chain[] = [optimism, optimismSepolia];
 export const chainById = (id: number): Chain => chains.find((c) => c.id === id) ?? optimism;
+
+/** The chain behind a custom RPC: one from the menu if its id is known, otherwise a generic EVM chain. */
+export function customChain(id: number, rpc: string): Chain {
+  return chains.find((c) => c.id === id) ?? defineChain({
+    id,
+    name: `Chain ${id}`,
+    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+    rpcUrls: { default: { http: [rpc] } },
+  });
+}
+
+/** Asks an RPC endpoint which chain it serves. */
+export const chainIdOf = (rpc: string): Promise<number> => createPublicClient({ transport: http(rpc) }).getChainId();
 
 export function makeClient(chain: Chain, rpcOverride: string): PublicClient {
   return createPublicClient({

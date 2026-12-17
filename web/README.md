@@ -29,12 +29,13 @@ Writes always go through an injected wallet, or through the service's relay when
 | What | Build time | At run time |
 |---|---|---|
 | Service URL | `VITE_SERVICE_URL` | Settings, or `?service=https://…` |
-| Read RPC | the chain's public RPC | Settings, or `?rpc=http://127.0.0.1:8545` |
-| Chain | OP Mainnet | the chain menu, or `?chain=11155420` |
+| Chain | OP Mainnet | the chain menu, `?chain=11155420`, or an RPC URL |
+| RPC | the chain's public RPC | Settings, or `?rpc=http://127.0.0.1:8545` |
 
 Query-string values are saved in `localStorage` and removed from the address bar; an empty value (`?rpc=`) clears one.
-The RPC override replaces the read RPC of whichever chain is selected, which is how a local anvil started with
-`--chain-id 10` stands in for OP Mainnet.
+An RPC URL decides the chain: the app asks the endpoint for its chain id and works on that chain, whether or not it
+is in the menu, asking the wallet to add it when you first send a transaction. Picking a chain from the menu clears
+the RPC URL. (The e2e script runs anvil with `--chain-id 10`, so the app shows it as OP Mainnet.)
 
 ## End-to-end run
 

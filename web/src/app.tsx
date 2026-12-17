@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact';
 import { concat, stringToHex, type Chain, type Hex, type PublicClient } from 'viem';
 import {
-  abi, address, bytecode, canonicalStream, chainById, chains, configProblems, defaultConfig, deployer,
+  abi, address, bytecode, canonicalStream, chainById, chainIdOf, chains, customChain, configProblems, defaultConfig, deployer,
   deploySalt, makeClient, marginalPrice, readStream, streamId, type Config, type StreamInfo,
 } from './contract';
 import { explain } from './errors';
@@ -49,7 +49,18 @@ export function App() {
   const [serviceError, setServiceError] = useState('');
   const [showSettings, setShowSettings] = useState(false);
 
-  const chain = chainById(settings.chainId);
+  // A custom RPC decides the chain: whatever it says it serves. Until it answers, assume the menu's choice.
+  const [rpcChain, setRpcChain] = useState<{ rpc: string; id: number } | null>(null);
+  useEffect(() => {
+    if (!settings.rpc) return;
+    let live = true;
+    chainIdOf(settings.rpc).then((id) => live && setRpcChain({ rpc: settings.rpc, id }), () => {});
+    return () => { live = false; };
+  }, [settings.rpc]);
+  const chain = useMemo(
+    () => (settings.rpc && rpcChain?.rpc === settings.rpc ? customChain(rpcChain.id, settings.rpc) : chainById(settings.chainId)),
+    [settings.rpc, settings.chainId, rpcChain],
+  );
   const client = useMemo(() => makeClient(chain, settings.rpc), [chain, settings.rpc]);
 
   useEffect(() => {
@@ -184,8 +195,14 @@ export function App() {
           <a href="#/new" class={route.page === 'new' ? 'on' : ''}>New stream</a>
         </nav>
         <div class="tools">
-          <select aria-label="Chain" value={chain.id} onChange={(e) => update({ chainId: Number(e.currentTarget.value) })}>
-            {chains.map((c) => <option value={c.id}>{c.name}</option>)}
+          <select aria-label="Chain" value={settings.rpc ? 'custom' : String(chain.id)}
+            onChange={(e) => {
+              const v = e.currentTarget.value;
+              if (v === 'custom') setShowSettings(true);
+              else update({ chainId: Number(v), rpc: '' });
+            }}>
+            {chains.map((c) => <option value={String(c.id)}>{c.name}</option>)}
+            <option value="custom">{settings.rpc ? `${chain.name} (custom RPC)` : 'Another chain…'}</option>
           </select>
           <button class="quiet" onClick={() => setShowSettings((v) => !v)} aria-expanded={showSettings}>Settings</button>
           {account ? (
@@ -225,7 +242,7 @@ function Home({ ctx, deployed, children }: { ctx: Ctx; deployed: boolean; childr
         <h1>A public log that anyone can write to and nobody can rewrite.</h1>
         <p class="lede">Infrastructure for applications that need a shared record.</p>
         <p>
-          Event Log is a contract on Optimism that keeps append-only lists of messages. Each message gets a position
+          Event Log is a contract for Ethereum-compatible chains that keeps append-only lists of messages. Each message gets a position
           and a timestamp from the chain, and the whole list is summed up in one hash stored on chain. Anyone can read
           it, anyone can add to it, and no one, including whoever deployed it, can edit, reorder or remove what is there.
         </p>
@@ -297,6 +314,10 @@ function Home({ ctx, deployed, children }: { ctx: Ctx; deployed: boolean; childr
           are checked against the chain, so clients do not have to trust it. Contract, service and this page are in
           the <a href="https://github.com/botreevo/event-log">repository</a>.
         </p>
+        <p>
+          This page opens on Optimism, but nothing ties Event Log to it. Choose another chain in the menu above, or
+          give Settings an RPC URL: the contract has the same address there, and anyone can deploy it if it is missing.
+        </p>
       </section>
     </main>
   );
@@ -346,7 +367,7 @@ function SettingsPanel(props: { settings: Settings; update: (p: Partial<Settings
       <h2>Settings</h2>
       <form class="grid" onSubmit={(e) => { e.preventDefault(); props.update({ rpc: rpc.trim(), service: service.trim().replace(/\/+$/, '') }); }}>
         <label>
-          <span>Read RPC URL <small>(blank for the chain's public RPC)</small></span>
+          <span>RPC URL <small>(any compatible chain: the app uses whichever chain this endpoint serves; blank for the menu's choice)</small></span>
           <input type="url" value={rpc} onInput={(e) => setRpc(e.currentTarget.value)} placeholder="https://…" />
         </label>
         <label>

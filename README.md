@@ -1,6 +1,6 @@
 # event-log
 
-Permissionless, timestamped, append-only Merkle logs on an Ethereum L2.
+Permissionless, timestamped, append-only Merkle logs for Ethereum-compatible chains.
 
 Anyone can create a stream and anyone can append to one. Each stream is a
 Certificate Transparency-shaped Merkle tree whose root lives on chain, so a
@@ -22,6 +22,11 @@ deployed through the [deterministic deployment proxy](https://github.com/Arachni
 Anyone can deploy it to a chain that lacks it (the dapp has a button; `eventlogd -deploy` does it too),
 and nobody gains anything by being the one who did. [`artifacts/EventLog.json`](artifacts/EventLog.json)
 holds the ABI and creation code; CI checks it against a clean build.
+
+Nothing in it is specific to one chain. The dapp and `eventlogd` default to OP Mainnet, where fees are low, and both
+take any RPC endpoint instead. A chain is compatible if it runs Cancun-era EVM bytecode, has the deterministic
+deployment proxy, and reports its own block numbers in `block.number` and in `eth_getLogs` (reading follows those;
+Arbitrum One, where `block.number` is the L1's, does not qualify).
 
 ### Streams
 
@@ -72,10 +77,10 @@ of block ranges. Both the dapp and `eventlogd` read this way, and both check wha
 ## eventlogd
 
 ```bash
-go run ./cmd/eventlogd -rpc https://mainnet.optimism.io
+go run ./cmd/eventlogd
 ```
 
-or `docker compose up -d --build`. It follows the canonical stream unless `-streams` lists others, keeps messages in
+or `docker compose up -d --build`. `-rpc` picks the chain (default: OP Mainnet's public endpoint). It follows the canonical stream unless `-streams` lists others, keeps messages in
 SQLite under `-data`, and listens on `:8080`. Every flag can also be set as `EVENTLOG_<FLAG_NAME>`; `-h` lists them.
 
 ### Relay
