@@ -22,10 +22,14 @@ contract EventLog {
     // One storage slot. Backlog is measured in byte-seconds per day:
     // one accounted byte adds DAY units; one elapsed second removes
     // targetBytesPerDay units. No fractional decay is lost on updates.
+    // lastBlock is the block of the most recent append. Each Append event
+    // carries the previous value, so the whole log can be read by walking
+    // backwards from head(), one block per batch, with no wide log scans.
     struct Metadata {
         uint64 length;
-        uint64 lastTimestamp;
-        uint128 backlog;
+        uint40 lastTimestamp;
+        uint40 lastBlock;
+        uint112 backlog;
     }
 
     struct Stream {
@@ -39,7 +43,11 @@ contract EventLog {
     bytes32 public immutable canonicalStream;
 
     event StreamCreated(bytes32 indexed stream, bytes32 indexed salt, Config config);
-    event Append(bytes32 indexed stream, uint64 indexed start, uint64 timestamp, bytes[] messages);
+    /// @param prevBlock Block of the stream's previous append, or 0 for its first.
+    /// Equal to this log's own block when the stream was already appended to in it.
+    event Append(
+        bytes32 indexed stream, uint64 indexed start, uint64 timestamp, uint64 prevBlock, bytes[] messages
+    );
 
     error InvalidConfig();
     error UnknownStream();
@@ -94,6 +102,19 @@ contract EventLog {
         root = length == 0 ? EMPTY_ROOT : s.root;
     }
 
+    /// @notice Checkpoint plus where to find the most recent Append event.
+    /// @dev lastBlock and lastTimestamp are those of the latest append, 0 if none.
+    function head(bytes32 id)
+        external view returns (uint64 length, bytes32 root, uint64 lastBlock, uint64 lastTimestamp)
+    {
+        Stream storage s = _stream(id);
+        Metadata memory m = s.meta;
+        length = m.length;
+        root = length == 0 ? EMPTY_ROOT : s.root;
+        lastBlock = m.lastBlock;
+        lastTimestamp = m.lastTimestamp;
+    }
+
     /// @notice Current decayed backlog in units of 1/86400 byte.
     function backlogUnits(bytes32 id) external view returns (uint256) {
         Stream storage s = _stream(id);
@@ -143,11 +164,11 @@ contract EventLog {
     }
 
     function _price(Config memory c, Metadata memory m, uint256 size)
-        private view returns (uint128 next, uint256 fee)
+        private view returns (uint112 next, uint256 fee)
     {
         uint256 before_ = _decayed(m, c.targetBytesPerDay);
-        if (size > (type(uint128).max - before_) / DAY) revert CapacityOverflow();
-        next = uint128(before_ + size * DAY);
+        if (size > (type(uint112).max - before_) / DAY) revert CapacityOverflow();
+        next = uint112(before_ + size * DAY);
         fee = _potential(c, next) - _potential(c, before_);
     }
 
@@ -170,8 +191,10 @@ contract EventLog {
         Metadata memory m = s.meta;
         start = m.length;
         if (messages.length > uint256(type(uint64).max) - start ||
-            block.timestamp > type(uint64).max) revert CapacityOverflow();
-        (uint128 next, uint256 fee) = _price(c, m, _accountedSize(messages, c.messageOverhead));
+            block.timestamp > type(uint40).max || block.number > type(uint40).max) {
+            revert CapacityOverflow();
+        }
+        (uint112 next, uint256 fee) = _price(c, m, _accountedSize(messages, c.messageOverhead));
         if (fee > msg.value) revert InsufficientFee(fee, msg.value);
 
         uint64 timestamp = uint64(block.timestamp);
@@ -181,8 +204,8 @@ contract EventLog {
             ++n;
         }
         s.root = _root(s, n);
-        s.meta = Metadata(n, timestamp, next);
-        emit Append(id, start, timestamp, messages);
+        s.meta = Metadata(n, uint40(timestamp), uint40(block.number), next);
+        emit Append(id, start, timestamp, m.lastBlock, messages);
 
         // Effects precede interactions; no stream state changes after these calls.
         // Sending to the zero address is economic disposal, not a protocol burn.
